@@ -178,7 +178,29 @@ class EggRoll(Noiser):
         return -(new_grad * jnp.sqrt(fitnesses.size)).astype(param.dtype)
 
     @classmethod
-    def do_updates(cls, frozen_noiser_params, noiser_params, params, base_keys, fitnesses, iterinfos, es_map):
-        new_grad = jax.tree.map(lambda p, k, m: cls._do_update(p, k, fitnesses, iterinfos, m, noiser_params["sigma"], frozen_noiser_params), params, base_keys, es_map)
-        updates, noiser_params["opt_state"] = frozen_noiser_params["solver"].update(new_grad, noiser_params["opt_state"], params)
+    def compute_gradient(cls, frozen_noiser_params, noiser_params, params, base_keys, fitnesses, iterinfos, es_map):
+        """Compute raw gradient without applying optax.
+
+        Used for distributed gradient computation: each node computes a local
+        gradient from its perturbation subset, then gradients are allreduced
+        before applying optax via apply_gradient().
+        """
+        return jax.tree.map(
+            lambda p, k, m: cls._do_update(p, k, fitnesses, iterinfos, m, noiser_params["sigma"], frozen_noiser_params),
+            params, base_keys, es_map
+        )
+
+    @classmethod
+    def apply_gradient(cls, frozen_noiser_params, noiser_params, params, gradient):
+        """Apply a pre-computed gradient using the optax solver.
+
+        Pairs with compute_gradient() for distributed training where
+        gradients are allreduced across nodes before application.
+        """
+        updates, noiser_params["opt_state"] = frozen_noiser_params["solver"].update(gradient, noiser_params["opt_state"], params)
         return noiser_params, optax.apply_updates(params, updates)
+
+    @classmethod
+    def do_updates(cls, frozen_noiser_params, noiser_params, params, base_keys, fitnesses, iterinfos, es_map):
+        new_grad = cls.compute_gradient(frozen_noiser_params, noiser_params, params, base_keys, fitnesses, iterinfos, es_map)
+        return cls.apply_gradient(frozen_noiser_params, noiser_params, params, new_grad)

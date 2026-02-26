@@ -33,5 +33,15 @@ class Noiser:
         return raw_scores
 
     @classmethod
+    def compute_gradient(cls, frozen_noiser_params, noiser_params, params, base_keys, fitnesses, iterinfos, es_map):
+        """Compute raw gradient without applying optax. Default: zero-like params."""
+        return params
+
+    @classmethod
+    def apply_gradient(cls, frozen_noiser_params, noiser_params, params, gradient):
+        """Apply a pre-computed gradient. Default: no-op."""
+        return noiser_params, params
+
+    @classmethod
     def do_updates(cls, frozen_noiser_params, noiser_params, params, base_keys, fitnesses, iterinfos, es_map):
         return noiser_params, params
